@@ -94,7 +94,8 @@
         <span>Уровень:</span>
         <select id="debugLevel">
             <option value="1">1</option><option value="2">2</option>
-            <option value="3">3</option><option value="4">Босс</option>
+            <option value="3">3</option><option value="4">4</option>
+            <option value="5">Босс</option>
         </select>
     </div>
     <button class="debug-btn" onclick="document.getElementById('debug-menu').style.display='none'">Закрыть</button>
@@ -105,7 +106,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const pauseOverlay = document.getElementById("pause-overlay");
 
-// КАДРЫ
+// кадры
 let dt = 1.0;
 let lastFrameTime = performance.now();
 
@@ -157,6 +158,16 @@ let umbrellaTimeLeft = 0;
 let umbrellaPlatforms = [];
 let catVy = 0;
 
+// гут клубника мод
+let isStrawberryMode = false;
+let strawberryTimer = null;
+let strawberryTimeLeft = 0;
+
+// гнилая клубника мод
+let isRottenStrawberryMode = false;
+let rottenStrawberryTimer = null;
+let rottenStrawberryTimeLeft = 0;
+
 // зима
 let hasShield = false;
 let magnetTimer = 0;
@@ -170,6 +181,21 @@ let appleTimer = 0;
 let coffeeTimer = 0;
 let jamTimer = 0;
 let activePumpkin = null;
+
+// лето
+let axeTimer = 0;
+let iceCreamTimer = 0;
+let sunflowerSlowTimer = 0;
+let hasKey = false;
+let watermelonSeeds = [];
+let activeSunflowers = [];
+let draggedSunflower = null;
+let draggedSunflowerOffsetX = 0;
+let draggedSunflowerOffsetY = 0;
+let lastSunflowerX = 0;
+let lastSunflowerY = 0;
+let sunflowerVx = 0;
+let sunflowerVy = 0;
 
 // ачивки
 let achievementQueue = [];
@@ -186,8 +212,8 @@ let flashAlpha = 0;
 let catDisappeared = false;
 const dialog1Texts = [
     "«Вот это да!»",
-    "«Кажется, ты прошла все 3 уровня! Бог любит троицу.»",
-    "«А знаешь, кто её НЕ любит????»",
+    "«Кажется, ты прошла все.. э, уже 4 уровня! Бог любит троицу, но это уже не троица.»",
+    "«А знаешь, кто тоже не любит четвёрку????»",
     "«ФИНАЛЬНЫЙ БОООООСС!!!!!!»"
 ];
 const dialog2Texts = [
@@ -235,9 +261,9 @@ godModeCheck.onchange = (e) => isGodMode = e.target.checked;
 debugSpeedSlider.oninput = (e) => debugSpeedMult = parseFloat(e.target.value);
 debugLevelSelect.onchange = (e) => {
     let chosen = parseInt(e.target.value);
-    if (chosen === 4) {
-        level = 3;
-        score = 1100;
+    if (chosen === 5) {
+        level = 4;
+        score = 3000;
         triggerBossIntro();
     } else {
         bossTriggered = false;
@@ -257,7 +283,8 @@ const levelSettings = {
     1: { minScore: 0, speed: 1.0, title: "Уровень 1" },
     2: { minScore: 300, speed: 1.18, title: "Уровень 2" },
     3: { minScore: 600, speed: 1.35, title: "Уровень 3" },
-    4: { minScore: 1100, speed: 1.4, title: "Босс" }
+    4: { minScore: 1500, speed: 1.45, title: "Уровень 4" },
+    5: { minScore: 3000, speed: 1.4, title: "Босс" }
 };
 
 // предметы
@@ -265,12 +292,15 @@ let itemsDB = {
     star: { name: "Звезда", desc: "Даёт +1 очко и сияет (но не ярче тебя, конечно).", unlocked: false },
     icestar: { name: "Ледяная звезда", desc: "Звездочка 2 уровня~★ +2 очка.", unlocked: false },
     goldenStar: { name: "Золотая звезда", desc: "Звездочка 3 уровня~★ +3 очка.", unlocked: false },
+	starfish: { name: "Морская звезда", desc: "Звездочка 4 уровня~★ +4 очка.", unlocked: false },
     bomb: { name: "Бомба", desc: "ВЗРЫВООПАСНО!!! –1 сердечко.", unlocked: false },
     fire: { name: "Огонёк", desc: "Как бомбочка, но зимняя. -1 хп.", unlocked: false },
     knife: { name: "Нож", desc: "Зачем он здесь, если пирог уже нарезанный???.. -2 хп.", unlocked: false },
+    axe: { name: "Топор", desc: "ТОЛЬКО для деревьев. -2 хп + земедление.", unlocked: false },
     coin: { name: "Монетка", desc: "Мани мани мани, маст би фанни.. +1 к балансу в кошельке.", unlocked: false },
     silverCoin: { name: "Серебряная монета", desc: "Серебро настолько чистое, что отогнало всех вампиров с игры. +2 монетки.", unlocked: false },
     goldenCoin: { name: "Золотая монета", desc: "Альо, да-да, речь идёт о трёхзначных суммах... +3 монетки.", unlocked: false },
+    stack: { name: "Стопка монет", desc: "Там изображено 3 монетки, но получишь ты за них 4. Магия!", unlocked: false },
     pepper: { name: "Острый перец", desc: "+5 очков, НО ускоряет и увеличивает бомбы. Выбор за тобой)))", unlocked: false },
     cucumber: { name: "Огурец", desc: "-2 очка. Буся НЕ ОДОБРЯЕТ (кот отпрыгивает).", unlocked: false },
     snowflake: { name: "Снежинка", desc: "-2 очка, замораживает экранчик!", unlocked: false },
@@ -287,16 +317,24 @@ let itemsDB = {
     coffee: { name: "Кофе", desc: "Гав на лавандовом. +5 очков, ускоряет котика.", unlocked: false },
     pie: { name: "Пирог.... ириско-коричный?", desc: "Разлетается на 3-5 случайных хороших предметов. Козломама в восторге!", unlocked: false },
     mapleLeaf: { name: "Кленовый листочек", desc: "Сдувает все плохие предметы!!! +4 очка.", unlocked: false },
+    strawberry: { name: "Клубника", desc: "Всё превращается в клубнички!!! Собери как можно больше 💋", unlocked: false },
+    rottenStrawberry: { name: "Клубника???", desc: "Всё.. вроде бы тоже превращается в клубнички?", unlocked: false },
     ring: { name: "Колечко, колечко, кольцо...", desc: "Упс, я забыла, что ты УЖЕ моя жена..", unlocked: false },
     remoteController: { name: "Джойстик", desc: "Обнуляет набранный от перчиков эффект. Почему джойстик??? я сама хз", unlocked: false },
     heart: { name: "Сердечко", desc: "Падает редко шо пиздец, но лечит жизни. +1 сердечко.", unlocked: false },
+    tablet: { name: "Таблетка", desc: "Волшебная пилюля. Лечит сразу 2 хп!", unlocked: false },
     gift: { name: "Новогодний подарочек", desc: "Открывает уникальный скин.. Падает только на втором уровне и один раз на игру~", unlocked: false },
     hourglass: { name: "Песочные часы", desc: "Это ЧТО, временной парадокс?!?!", unlocked: false, type: "time_hourglass" },
     poptart: { name: "Поп-тарт", desc: "AMERICAN печенька с радужной аурой.", unlocked: false, type: "nyan_poptart" },
     gun: { name: "Пистолет", desc: "Время пострелять между нами пау пау ой", unlocked: false, type: "cyber_gun" },
     cursor: { name: "Курсор", desc: "Никогда не жми на кнопку «скачать торрент» в три часа ночи...", unlocked: false, type: "glitch_cursor" },
     lightning: { name: "Молния", desc: "Щас как шандарахнет айяйяяяй.", unlocked: false },
-    umbrella: { name: "Зонтик", desc: "Теперь ты Мэри Поппинс)))", unlocked: false }
+    umbrella: { name: "Зонтик", desc: "Теперь ты Мэри Поппинс)))", unlocked: false },
+    watermelon: { name: "Арбуз", desc: "+4 очка, выпускает вокруг себя семечки, которые уничтожают ближайшие предметы.", unlocked: false },
+    ice_cream: { name: "Мороженое", desc: "+2 очка, ускоряет котика на 8 секунд.", unlocked: false },
+    sunflower: { name: "Подсолнух", desc: "Можно свободно двигать и раскидывать предметы! Если выкинуть за экран — +2 монетки, поймать — замедление и +2 монетки, упадёт — останется лежать, пока не уберёшь.", unlocked: false },
+    key: { name: "Ключ", desc: "Сам по себе ничего не делает и не даёт. Позволяет открыть сундук при встрече.", unlocked: false },
+    chest: { name: "Сундук", desc: "Если есть ключ — даёт 50 монет и 50 очков. Если ключа нет — -1 хп.", unlocked: false }
 };
 
 // скины
@@ -323,6 +361,22 @@ let skinsDB = {
     sun: { name: "Солнышко", desc: "Я хотела провести аналогию с тобой, но я это уже сделала в описании со звёздочкой..", unlocked: false, isSkin: true, weight: 0 }
 };
 
+// аксессуары
+let accessoriesDB = {
+    cowboyHat: { name: "Шляпа ковбоя", desc: "дадигадидидагигадьо, онли мэримэриго авэго", unlocked: false },
+    strawHat: { name: "Соломенная шляпа", desc: "любовь любого фермера (это же они такие шляпы носят, да?", unlocked: false },
+    cap: { name: "Кепка", desc: "у ровных пацанчиков пульс ровный))"},
+    fedora: { name: "Федора", desc: "лучшая подруга из мотора бип бип лада приора", unlocked: false },
+		beret: { name: "Берет", desc: "what's the capital of france??? ou ui ui ui nahui idi", unlocked: false },
+		ZOV: { name: "Шапка-ушанка", desc: "Россия. Путин. Победа. ну или просто уютная шапочка", unlocked: false },
+		witchHat: { name: "Шляпа ведьмы", desc: "смотри, что бы тебя случайно не сожгли на костре..", unlocked: false },
+	  flowerWreath: { name: "Цветочный венок", desc: "полевых цветов ВЕНОЧЕК утренний расцвет ЦВЕТОК", unlocked: false },
+		oliveWreath: { name: "Оливковый венок", desc: "теперь ты победитель Олимпийских Игр!", unlocked: false },
+		sunglasses: { name: "Солнцезащитные очки", desc: "блин солнце хуярит в лицо айяйяй", unlocked: false },
+		bandana: { name: "Бандана", desc: "Ну.... Бандана???", unlocked: false },
+		scarf: { name: "Шарф", desc: "Уютненький шарфик уфф тепленько", unlocked: false }
+};
+
 // ачивки
 let achievementsDB = {
     first_step: { name: "Крещение огнём", desc: "Прости, сладкая, не придумала оригинального описания для этого достижения, люблю тебя 💋💋", unlocked: false, secretDesc: "Заработайте 10 очков за одну игру." },
@@ -341,7 +395,7 @@ let achievementsDB = {
 // спрайты
 const images = {};
 const imgSources = {
-    cat: 'cat.png', star: 'star.png', bomb: 'bomb.png', fish: 'fish.png', heart: 'heart.png', pepper: 'pepper.png', milk: 'milk.png', cucumber: 'cucumber.png', can: 'can.png', coin: 'coin.png', pinkCat: 'pink_cat.png', blackCat: 'black_cat.png', whiteCat: 'white_cat.png', redCat: 'red_cat.png', rainbowCat: 'rainbow_cat.png', busyaCat: 'busya_cat.png', siameseCat: 'siamese_cat.png', gingerCat: 'ginger_cat.png', greyCat: 'grey_cat.png', calicoCat: 'calico_cat.png', blackWhiteCat: 'black-white_cat.png', gingerWhiteCat: 'ginger-white_cat.png', idkCat: 'idk_cat.png', idk2Cat: 'idk2_cat.png', nyanCat: 'nyan_cat.png', box: 'box.png', gun: 'gun.png', hourglass: 'hourglass.png', poptart: 'poptart.png', icestar: 'ice_star.png', deer: 'deer.png', gift: 'gift.png', ring: 'ring.png', silverCoin: 'silver_coin.png', christmasTree: 'christmas_tree.png', mistletoe: 'mistletoe.png', gingerbread: 'gingerbread.png', snowflake: 'snowflake.png', candyCane: 'candy_cane.png', fire: 'fire.png', fox: 'fox.png', bunny: 'bunny.png', cursor: 'cursor.png', zyferblat: 'zyferblat.png', clockhand: 'clockhand.png', freeze_screen: 'freeze_screen.png', cloud: 'cloud.png', shield: 'shield.png', snowdrifts: 'snowdrifts.png', remoteController: 'remote_controller.png', goldenStar: 'golden_star.png', knife: 'knife.png', goldenCoin: 'golden_coin.png', coffee: 'coffee.png', apple: 'apple.png', appleJam: 'apple_jam.png', pie: 'cake.png', mapleLeaf: 'maple_leaf.png', pumpkin: 'pumpkin.png', sun: 'sun.png', spiderWeb: 'spiderWeb.png', lightning: 'lightning.png', umbrella: 'umbrella.png', boss: 'boss.png'
+    cat: 'cat.png', star: 'star.png', bomb: 'bomb.png', fish: 'fish.png', heart: 'heart.png', pepper: 'pepper.png', milk: 'milk.png', cucumber: 'cucumber.png', can: 'can.png', coin: 'coin.png', pinkCat: 'pink_cat.png', blackCat: 'black_cat.png', whiteCat: 'white_cat.png', redCat: 'red_cat.png', rainbowCat: 'rainbow_cat.png', busyaCat: 'busya_cat.png', siameseCat: 'siamese_cat.png', gingerCat: 'ginger_cat.png', greyCat: 'grey_cat.png', calicoCat: 'calico_cat.png', blackWhiteCat: 'black-white_cat.png', gingerWhiteCat: 'ginger-white_cat.png', idkCat: 'idk_cat.png', idk2Cat: 'idk2_cat.png', nyanCat: 'nyan_cat.png', box: 'box.png', gun: 'gun.png', hourglass: 'hourglass.png', poptart: 'poptart.png', icestar: 'ice_star.png', deer: 'deer.png', gift: 'gift.png', ring: 'ring.png', silverCoin: 'silver_coin.png', christmasTree: 'christmas_tree.png', mistletoe: 'mistletoe.png', gingerbread: 'gingerbread.png', snowflake: 'snowflake.png', candyCane: 'candy_cane.png', fire: 'fire.png', fox: 'fox.png', bunny: 'bunny.png', cursor: 'cursor.png', zyferblat: 'zyferblat.png', clockhand: 'clockhand.png', freeze_screen: 'freeze_screen.png', cloud: 'cloud.png', shield: 'shield.png', snowdrifts: 'snowdrifts.png', remoteController: 'remote_controller.png', goldenStar: 'golden_star.png', knife: 'knife.png', goldenCoin: 'golden_coin.png', coffee: 'coffee.png', apple: 'apple.png', appleJam: 'apple_jam.png', pie: 'cake.png', mapleLeaf: 'maple_leaf.png', pumpkin: 'pumpkin.png', sun: 'sun.png', spiderWeb: 'spiderWeb.png', lightning: 'lightning.png', umbrella: 'umbrella.png', boss: 'boss.png', axe: 'axe.png', thundercloud: 'thundercloud.png', thunder: 'thunder.png', tablet: 'tablet.png', stack: 'stack.png', starfish: 'starfish.png', chest: 'chest.png', key: 'key.png', watermelon: 'watermelon.png', ice_cream: 'icecream.png', strawberry: 'strawberry.png', rottenStrawberry: 'rotten_strawberry.png', sunflower: 'sunflower.png'
 };
 const loadedImages = {};
 for (let key in imgSources) {
@@ -361,6 +415,7 @@ for (let key in imgSources) {
 let bgMusic = new Audio('music.mp3'); bgMusic.loop = true;
 const sndWinterBg = new Audio('winter.mp3'); sndWinterBg.loop = true;
 const sndAutumnBg = new Audio('autumn.mp3'); sndAutumnBg.loop = true;
+const sndSummerBg = new Audio('summer.mp3'); sndSummerBg.loop = true;
 const sndCyberBg = new Audio('cyber.mp3'); sndCyberBg.loop = true;
 const sndTimeBg = new Audio('time.mp3'); sndTimeBg.loop = true;
 const sndNyanBg = new Audio('nyan_music.opus'); sndNyanBg.loop = true;
@@ -393,6 +448,8 @@ let savedSfxVol = localStorage.getItem("sfxVol");
 let sfxVolume = (savedSfxVol !== null && !isNaN(parseFloat(savedSfxVol))) ? parseFloat(savedSfxVol) : 0.25;
 let currentBgAudio = bgMusic;
 
+const allBgMusic = [bgMusic, sndWinterBg, sndAutumnBg, sndSummerBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg];
+allBgMusic.forEach(m => m.volume = musicVolume);
 const allSnd = [sndCollect, sndWinterCollect, sndBurn, sndExplode, sndJump, sndClick, sndCoin, sndBuy, sndTap, sndBoom, sndShot, sndAchievement, sndMeow, sndPie, sndExtraLife, sndError, sndThunder, sndDisappearance, sndTransition];
 allSnd.forEach(s => s.volume = sfxVolume);
 
@@ -403,7 +460,7 @@ sfxSlider.value = sfxVolume;
 
 musicSlider.oninput = (e) => {
     musicVolume = parseFloat(e.target.value);
-    [bgMusic, sndWinterBg, sndAutumnBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg].forEach(m => m.volume = musicVolume);
+    [bgMusic, sndWinterBg, sndAutumnBg, sndSummerBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg].forEach(m => m.volume = musicVolume);
     localStorage.setItem("musicVol", musicVolume);
 };
 sfxSlider.oninput = (e) => {
@@ -433,7 +490,7 @@ function unlockAudio() {
     window.removeEventListener('click', unlockAudio);
     window.removeEventListener('touchstart', unlockAudio);
 
-    const allAudio = [sndClick, sndCoin, sndBuy, sndTap, bgMusic, sndWinterBg, sndAutumnBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg];
+    const allAudio = [sndClick, sndCoin, sndBuy, sndTap, bgMusic, sndWinterBg, sndAutumnBg, sndSummerBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg];
     allAudio.forEach(s => { 
         s.play().then(() => { 
             if (s !== currentBgAudio || state !== "game") {
@@ -530,6 +587,8 @@ function triggerGameOver() {
     if (isGlitchMode) deactivateGlitchMode();
     if (isThunderstormMode) deactivateThunderstormMode();
     if (isUmbrellaMode) deactivateUmbrellaMode();
+    if (isStrawberryMode) deactivateStrawberryMode();
+    if (isRottenStrawberryMode) deactivateRottenStrawberryMode();
 }
 
 function shootBullet() {
@@ -611,7 +670,7 @@ function drawAchievementNotification() {
 }
 
 function stopAllBgMusic() {
-    [bgMusic, sndWinterBg, sndAutumnBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg].forEach(m => {
+    [bgMusic, sndWinterBg, sndAutumnBg, sndSummerBg, sndCyberBg, sndTimeBg, sndNyanBg, sndGlitchBg, sndBossBg].forEach(m => {
         try { m.pause(); } catch(e){}
     });
 }
@@ -643,7 +702,7 @@ function updateModeMusic() {
         return;
     }
 
-    if (level === 4 || bossCutscenePhase === 'battle') {
+    if (level === 5 || bossCutscenePhase === 'battle') {
         playBgTrack(sndBossBg);
     }
     else if (isGlitchMode) playBgTrack(sndGlitchBg);
@@ -652,6 +711,7 @@ function updateModeMusic() {
     else if (isCyberMode) playBgTrack(sndCyberBg);
     else if (level === 2) playBgTrack(sndWinterBg);
     else if (level === 3) playBgTrack(sndAutumnBg);
+    else if (level === 4) playBgTrack(sndSummerBg);
     else playBgTrack(bgMusic);
 }
 
@@ -667,8 +727,10 @@ function triggerBossIntro() {
     if (isTimeParadox) deactivateTimeParadox();
     if (isNyanMode) deactivateNyanMode();
     if (isGlitchMode) deactivateGlitchMode();
-    if (isThunderstormMode) deactivateThunderstormMode();
+    if (isThunderstormMode) deactivateThunderstormMode(false);
     if (isUmbrellaMode) deactivateUmbrellaMode();
+    if (isStrawberryMode) deactivateStrawberryMode();
+    if (isRottenStrawberryMode) deactivateRottenStrawberryMode();
 }
 
 function spawnFloatingText(x, y, text, color) {
@@ -737,6 +799,28 @@ function drawAutumnBackground() {
             ctx.restore();
         }
     }
+}
+
+function drawSummerBackground() {
+    let grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#38b6ff");
+    grad.addColorStop(0.6, "#8ce0ff");
+    grad.addColorStop(1, "#ffdf78");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    let sunX = W * 0.82;
+    let sunY = Math.max(80, H * 0.14);
+    let sunGlow = ctx.createRadialGradient(sunX, sunY, 15, sunX, sunY, 110);
+    sunGlow.addColorStop(0, "rgba(255, 245, 160, 0.95)");
+    sunGlow.addColorStop(0.4, "rgba(255, 225, 100, 0.45)");
+    sunGlow.addColorStop(1, "rgba(255, 225, 100, 0)");
+    ctx.save();
+    ctx.fillStyle = sunGlow;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 110, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 }
 
 function drawBossBackground() {
@@ -878,7 +962,7 @@ function deactivateCyberMode() {
     if (cyberTimer) clearInterval(cyberTimer); 
     if (autoShootInterval) clearInterval(autoShootInterval); 
     bullets = []; 
-    if (level === 4) {
+    if (level === 5) {
         bossGunCooldown = 180;
     }
     updateModeMusic();
@@ -931,13 +1015,13 @@ function activateThunderstormMode() {
     }, 1000);
 }
 
-function deactivateThunderstormMode() {
+function deactivateThunderstormMode(giveReward = true) {
     if (!isThunderstormMode) return;
     isThunderstormMode = false;
     if (thunderstormTimer) clearInterval(thunderstormTimer);
     thunderstormTimer = null;
     lightningStrikes = [];
-    if (!thunderstormHit && state === "game") {
+    if (giveReward && !thunderstormHit && state === "game") {
         score += 30;
         coins += 10;
         saveGame();
@@ -1028,6 +1112,58 @@ function deactivateUmbrellaMode() {
     items = items.filter(it => !it.shelf);
     catVy = 0;
     targetCatY = H - 100;
+}
+
+function activateStrawberryMode() {
+    if (isRottenStrawberryMode) deactivateRottenStrawberryMode();
+    if (isStrawberryMode) {
+        strawberryTimeLeft += 7;
+        return;
+    }
+    isStrawberryMode = true;
+    strawberryTimeLeft = 7;
+    if (strawberryTimer) clearInterval(strawberryTimer);
+    strawberryTimer = setInterval(() => {
+        if (state !== "game") return;
+        strawberryTimeLeft--;
+        if (strawberryTimeLeft <= 0) {
+            deactivateStrawberryMode();
+        }
+    }, 1000);
+}
+
+function deactivateStrawberryMode() {
+    if (!isStrawberryMode) return;
+    isStrawberryMode = false;
+    if (strawberryTimer) clearInterval(strawberryTimer);
+    strawberryTimer = null;
+    strawberryTimeLeft = 0;
+}
+
+function activateRottenStrawberryMode() {
+    if (isStrawberryMode) deactivateStrawberryMode();
+    if (isRottenStrawberryMode) {
+        rottenStrawberryTimeLeft += 7;
+        return;
+    }
+    isRottenStrawberryMode = true;
+    rottenStrawberryTimeLeft = 7;
+    if (rottenStrawberryTimer) clearInterval(rottenStrawberryTimer);
+    rottenStrawberryTimer = setInterval(() => {
+        if (state !== "game") return;
+        rottenStrawberryTimeLeft--;
+        if (rottenStrawberryTimeLeft <= 0) {
+            deactivateRottenStrawberryMode();
+        }
+    }, 1000);
+}
+
+function deactivateRottenStrawberryMode() {
+    if (!isRottenStrawberryMode) return;
+    isRottenStrawberryMode = false;
+    if (rottenStrawberryTimer) clearInterval(rottenStrawberryTimer);
+    rottenStrawberryTimer = null;
+    rottenStrawberryTimeLeft = 0;
 }
 
 function spawnGlitchPopup() {
@@ -1148,8 +1284,13 @@ function resetGame() {
     hasShield = false; magnetTimer = 0; 
     candyStreak = 0; candyMultiplierTimer = 0; 
     proposalBannerTimer = 0; appleTimer = 0; 
-    coffeeTimer = 0; jamTimer = 0; 
+    coffeeTimer = 0; jamTimer = 0;  axeTimer = 0;
+    iceCreamTimer = 0; sunflowerSlowTimer = 0;
+    hasKey = false;
     activePumpkin = null;
+    activeSunflowers = [];
+    watermelonSeeds = [];
+    draggedSunflower = null;
     hasContinued = false;
     waveCooldown = 700 + Math.floor(Math.random() * 400);
 
@@ -1178,8 +1319,15 @@ function resetGame() {
     if (isTimeParadox) deactivateTimeParadox();
     if (isNyanMode) deactivateNyanMode();
     if (isGlitchMode) deactivateGlitchMode();
-    if (isThunderstormMode) deactivateThunderstormMode();
+    catRedFlashTimer = 0;
+    targetCatY = null;
+    catVy = 0;
+    cat.x = W / 2;
+    cat.y = H - 100;
+    if (isThunderstormMode) deactivateThunderstormMode(false);
     if (isUmbrellaMode) deactivateUmbrellaMode();
+    if (isStrawberryMode) deactivateStrawberryMode();
+    if (isRottenStrawberryMode) deactivateRottenStrawberryMode();
 }
 
 function resumeGame() { 
@@ -1199,11 +1347,13 @@ function goToMenu() {
     if (isGlitchMode) deactivateGlitchMode();
     if (isThunderstormMode) deactivateThunderstormMode();
     if (isUmbrellaMode) deactivateUmbrellaMode();
+    if (isStrawberryMode) deactivateStrawberryMode();
+    if (isRottenStrawberryMode) deactivateRottenStrawberryMode();
     resetGame();
 }
 
 function spawnItemWave() {
-    if (isUmbrellaMode || level === 4 || bossCutscenePhase !== null || state !== "game") return;
+    if (isUmbrellaMode || level === 5 || bossCutscenePhase !== null || state !== "game") return;
 
     let badType = "bomb";
     let goodType = "star";
@@ -1213,6 +1363,9 @@ function spawnItemWave() {
     } else if (level === 3) {
         badType = "knife";
         goodType = "goldenStar";
+    } else if (level === 4) {
+        badType = "axe";
+        goodType = "starfish";
     }
 
     let speedMult = levelSettings[level].speed * (isGlitchMode ? 1.3 : 1.0);
@@ -1229,7 +1382,7 @@ function spawnItemWave() {
                 x: W + 50,
                 y: itemY,
                 type: isSafe ? goodType : badType,
-                points: isSafe ? (itemsDB[goodType] ? 2 : 1) : 0,
+                points: isSafe ? (level === 4 ? 4 : (level === 3 ? 3 : (level === 2 ? 2 : 1))) : 0,
                 speed: waveSpeed,
                 isWaveItem: true,
                 isWaveSafe: isSafe
@@ -1246,7 +1399,7 @@ function spawnItemWave() {
                 x: itemX,
                 y: -45,
                 type: isSafe ? goodType : badType,
-                points: isSafe ? (itemsDB[goodType] ? 2 : 1) : 0,
+                points: isSafe ? (level === 4 ? 4 : (level === 3 ? 3 : (level === 2 ? 2 : 1))) : 0,
                 speed: waveSpeed,
                 isWaveItem: true,
                 isWaveSafe: isSafe
@@ -1276,7 +1429,7 @@ function startAction(clientX, clientY) {
                 flashAlpha = 1.0;
                 bossCutsceneTimer = 65;
                 playSound(sndTransition);
-                level = 4;
+                level = 5;
                 catDisappeared = false;
                 cat.x = W / 2;
                 cat.y = H - 100;
@@ -1421,7 +1574,38 @@ function startAction(clientX, clientY) {
 
         if (!clicked && clientY > H - 45) { playSound(sndClick); state = "menu"; }
     }
-    else if (state === "game") { lastX = clientX; lastY = clientY; isDragging = true; }
+    else if (state === "game") {
+        let grabbed = null;
+        for (let i = activeSunflowers.length - 1; i >= 0; i--) {
+            let sf = activeSunflowers[i];
+            if (Math.hypot(clientX - sf.x, clientY - sf.y) < 38) {
+                grabbed = sf;
+                break;
+            }
+        }
+        if (!grabbed) {
+            for (let i = items.length - 1; i >= 0; i--) {
+                let it = items[i];
+                if (it.type === "sunflower" && !it.toRemove && Math.hypot(clientX - it.x, clientY - it.y) < 38) {
+                    grabbed = it;
+                    it.isDragged = true;
+                    break;
+                }
+            }
+        }
+        if (grabbed) {
+            draggedSunflower = grabbed;
+            draggedSunflowerOffsetX = grabbed.x - clientX;
+            draggedSunflowerOffsetY = grabbed.y - clientY;
+            lastSunflowerX = grabbed.x;
+            lastSunflowerY = grabbed.y;
+            sunflowerVx = 0;
+            sunflowerVy = 0;
+            isDragging = false;
+            return;
+        }
+        lastX = clientX; lastY = clientY; isDragging = true;
+    }
     else if (state === "gameover") {
         if (!hasContinued) {
             if (clientX > midX - 95 && clientX < midX + 95 && clientY > midY + 38 && clientY < midY + 82) {
@@ -1431,7 +1615,7 @@ function startAction(clientX, clientY) {
                     saveGame();
                     playSound(sndExtraLife);
                     lives = 1;
-                    items = items.filter(it => it.type !== "bomb" && it.type !== "fire" && it.type !== "knife");
+                    items = items.filter(it => it.type !== "bomb" && it.type !== "fire" && it.type !== "knife" && it.type !== "axe");
                     catRedFlashTimer = 35;
                     state = "game";
                     updateModeMusic();
@@ -1458,6 +1642,72 @@ function startAction(clientX, clientY) {
     }
 }
 
+function moveDraggedSunflower(pointerX, pointerY) {
+    if (!draggedSunflower) return;
+    let sf = draggedSunflower;
+    sf.x = pointerX + draggedSunflowerOffsetX;
+    sf.y = pointerY + draggedSunflowerOffsetY;
+    sunflowerVx = sf.x - lastSunflowerX;
+    sunflowerVy = sf.y - lastSunflowerY;
+    lastSunflowerX = sf.x;
+    lastSunflowerY = sf.y;
+
+    for (let i = 0; i < items.length; i++) {
+        let it = items[i];
+        if (!it || it === sf || it.toRemove || it.shelf) continue;
+        let dx = it.x - sf.x;
+        let dy = it.y - sf.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist < 48) {
+            let nx = dist > 0.01 ? dx / dist : (Math.random() < 0.5 ? -1 : 1);
+            let ny = dist > 0.01 ? dy / dist : -1;
+            let force = 6;
+            it.isKnocked = true;
+            it.knockVx = nx * force + sunflowerVx * 0.45;
+            it.knockVy = ny * force + sunflowerVy * 0.45;
+            spawnSparks(it.x, it.y, "#ffed00", 4);
+        }
+    }
+
+    if (sf.x < -15 || sf.x > W + 15 || sf.y < -15 || sf.y > H + 15) {
+        removeAndRewardSunflower(sf);
+    }
+}
+
+function removeAndRewardSunflower(sf) {
+    let idxActive = activeSunflowers.indexOf(sf);
+    if (idxActive !== -1) activeSunflowers.splice(idxActive, 1);
+    let idxItem = items.indexOf(sf);
+    if (idxItem !== -1) items.splice(idxItem, 1);
+    draggedSunflower = null;
+
+    if (itemsDB.sunflower && !itemsDB.sunflower.unlocked) {
+        itemsDB.sunflower.unlocked = true;
+        saveCollection();
+    }
+    let mult = (candyMultiplierTimer > 0) ? 2 : 1;
+    let appleMult = (appleTimer > 0) ? 2 : 1;
+    let gained = 2 * mult * appleMult;
+    coins += gained;
+    saveGame();
+    playSound(sndCoin);
+    let textX = Math.max(40, Math.min(W - 40, sf.x));
+    let textY = Math.max(40, Math.min(H - 40, sf.y));
+    spawnFloatingText(textX, textY, "+" + gained + " 🪙", "#ffed00");
+    spawnSparks(textX, textY, "#ffed00", 8);
+}
+
+function releaseDraggedSunflower() {
+    if (!draggedSunflower) return;
+    let sf = draggedSunflower;
+    if (sf.x < 5 || sf.x > W - 5 || sf.y < 5 || sf.y > H - 5) {
+        removeAndRewardSunflower(sf);
+        return;
+    }
+    sf.isDragged = false;
+    draggedSunflower = null;
+}
+
 canvas.addEventListener("touchstart", e => { 
     e.preventDefault(); 
     if (e.touches && e.touches[0]) startAction(e.touches[0].clientX, e.touches[0].clientY); 
@@ -1466,9 +1716,15 @@ canvas.addEventListener("touchstart", e => {
 canvas.addEventListener("touchmove", e => { 
     e.preventDefault(); 
     if (bossCutscenePhase && bossCutscenePhase !== 'battle') return;
+    if (draggedSunflower && state === "game" && e.touches && e.touches[0]) {
+        moveDraggedSunflower(e.touches[0].clientX, e.touches[0].clientY);
+        return;
+    }
     if (isDragging && state === "game" && e.touches && e.touches[0]) { 
-        let speedMult = (coffeeTimer > 0) ? 1.6 : 1.0;
+        let speedMult = (coffeeTimer > 0 || iceCreamTimer > 0) ? 1.6 : 1.0;
         if (jamTimer > 0) speedMult *= 0.5;
+        if (axeTimer > 0) speedMult *= 0.5;
+        if (sunflowerSlowTimer > 0) speedMult *= 0.5;
 
         if (isNyanMode) {
             let deltaY = (e.touches[0].clientY - lastY) * speedMult;
@@ -1492,19 +1748,36 @@ canvas.addEventListener("touchmove", e => {
                 }
             }
 
+            for (let sf of activeSunflowers) {
+                if (Math.abs(sf.y - cat.y) >= 50) continue;
+                let catHalfW = (cat.w * cat.scale) / 2;
+                let pLeft = sf.x - sf.width / 2;
+                let pRight = sf.x + sf.width / 2;
+                if (newCatX + catHalfW > pLeft && newCatX - catHalfW < pRight) {
+                    if (cat.x + catHalfW <= pLeft) newCatX = pLeft - catHalfW;
+                    else if (cat.x - catHalfW >= pRight) newCatX = pRight + catHalfW;
+                }
+            }
+
             if (isFinite(newCatX)) cat.x = newCatX; 
         }
         lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; 
     } 
 }, { passive: false });
 
-canvas.addEventListener("touchend", () => isDragging = false);
+canvas.addEventListener("touchend", () => { isDragging = false; releaseDraggedSunflower(); });
 canvas.addEventListener("mousedown", e => startAction(e.clientX, e.clientY));
 canvas.addEventListener("mousemove", e => {
     if (bossCutscenePhase && bossCutscenePhase !== 'battle') return;
+    if (draggedSunflower && state === "game") {
+        moveDraggedSunflower(e.clientX, e.clientY);
+        return;
+    }
     if (isDragging && state === "game") {
-        let speedMult = (coffeeTimer > 0) ? 1.6 : 1.0;
+        let speedMult = (coffeeTimer > 0 || iceCreamTimer > 0) ? 1.6 : 1.0;
         if (jamTimer > 0) speedMult *= 0.5;
+        if (axeTimer > 0) speedMult *= 0.5;
+        if (sunflowerSlowTimer > 0) speedMult *= 0.5;
 
         if (isNyanMode) {
             let deltaY = (e.clientY - lastY) * speedMult;
@@ -1528,13 +1801,24 @@ canvas.addEventListener("mousemove", e => {
                 }
             }
 
+            for (let sf of activeSunflowers) {
+                if (Math.abs(sf.y - cat.y) >= 50) continue;
+                let catHalfW = (cat.w * cat.scale) / 2;
+                let pLeft = sf.x - sf.width / 2;
+                let pRight = sf.x + sf.width / 2;
+                if (newCatX + catHalfW > pLeft && newCatX - catHalfW < pRight) {
+                    if (cat.x + catHalfW <= pLeft) newCatX = pLeft - catHalfW;
+                    else if (cat.x - catHalfW >= pRight) newCatX = pRight + catHalfW;
+                }
+            }
+
             if (isFinite(newCatX)) cat.x = newCatX;
         }
         lastX = e.clientX;
         lastY = e.clientY;
     }
 });
-window.addEventListener("mouseup", () => isDragging = false);
+window.addEventListener("mouseup", () => { isDragging = false; releaseDraggedSunflower(); });
 
 function drawBtn(x, y, text, color, w = 160, h = 40, fontSize = 20) {
     if (!text) return;
@@ -1639,6 +1923,41 @@ function drawPetals() {
             p.angle += 0.01 * dt;
             if (p.y > H) { p.y = -10; p.x = Math.random() * W; }
         });
+        } else if (level === 4) {
+        clouds.forEach(c => {
+            if (loadedImages['cloud']) {
+                let img = images['cloud'];
+                let drawW = c.r * 3;
+                let drawH = (img.width > 0) ? (drawW * (img.height / img.width)) : c.r * 1.5;
+                if (isFinite(drawW) && isFinite(drawH) && drawW > 0 && drawH > 0) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.7;
+                    ctx.drawImage(img, c.x, c.y - drawH / 2, drawW, drawH);
+                    ctx.restore();
+                }
+            } else {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+                ctx.beginPath();
+                ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+                ctx.arc(c.x + c.r * 0.6, c.y - c.r * 0.2, c.r * 0.7, 0, Math.PI * 2);
+                ctx.arc(c.x - c.r * 0.6, c.y - c.r * 0.2, c.r * 0.7, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            c.x += c.speed * dt;
+            if (c.x - c.r * 2 > W) { c.x = -c.r * 2; c.y = Math.random() * (H * 0.4); }
+        });
+
+        ctx.save();
+        petals.forEach(p => {
+            ctx.fillStyle = "rgba(255, 245, 160, 0.55)";
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, Math.max(1.5, p.size * 0.45), 0, Math.PI * 2);
+            ctx.fill();
+            p.y += p.speed * 0.6 * dt;
+            p.x += Math.sin(p.y / 35) * p.swing * 0.8 * dt;
+            if (p.y > H) { p.y = -10; p.x = Math.random() * W; }
+        });
+        ctx.restore();
     } else if (level === 1) {
         ctx.fillStyle = "#FFB7C5";
         petals.forEach(p => {
@@ -1660,15 +1979,80 @@ function drawPetals() {
 
 function handleItemPickup(item, source) {
     if (!item || !itemsDB[item.type]) return;
-    if (!itemsDB[item.type].unlocked) { 
-        itemsDB[item.type].unlocked = true; 
-        saveCollection(); 
-    }
-
     let collectSound = (level === 2) ? sndWinterCollect : sndCollect;
     let mult = (candyMultiplierTimer > 0) ? 2 : 1;
     let appleMult = (appleTimer > 0) ? 2 : 1;
     let coinMult = mult * appleMult;
+
+    if (isStrawberryMode && source === "cat") {
+        if (itemsDB.strawberry && !itemsDB.strawberry.unlocked) {
+            itemsDB.strawberry.unlocked = true;
+            saveCollection();
+        }
+        playSound(collectSound);
+        let pts = 3 * mult * appleMult;
+        let gainedCoins = 3 * coinMult;
+        score += pts;
+        coins += gainedCoins;
+        saveGame();
+        spawnFloatingText(item.x, item.y, "+" + pts + " ⭐ +" + gainedCoins + " 🪙", "#ff85a2");
+        spawnSparks(item.x, item.y, "#ff85a2", 8);
+        return;
+    }
+
+    if (isRottenStrawberryMode && source === "cat") {
+        if (itemsDB.strawberry && !itemsDB.strawberry.unlocked) {
+            itemsDB.strawberry.unlocked = true;
+            saveCollection();
+        }
+        let pts = 1 * mult * appleMult;
+        let gainedCoins = 1 * coinMult;
+        score += pts;
+        coins += gainedCoins;
+        saveGame();
+        spawnFloatingText(item.x, item.y - 10, "+" + pts + " ⭐ +" + gainedCoins + " 🪙", "#d98ca3");
+
+        let roll = Math.random();
+        if (roll < 0.10) {
+            playSound(collectSound);
+            freezeIntensity = (freezeIntensity || 0) + 1;
+            freezeTimer = 300;
+            spawnFloatingText(cat.x, cat.y - 25, "Заморозка!", "#a8e6cf");
+        } else if (roll < 0.28) {
+            playSound(sndBurn);
+            bombChaos += 0.25;
+            spawnFloatingText(cat.x, cat.y - 25, "Бомбы++!", "#ff4444");
+        } else if (roll < 0.52) {
+            playSound(sndJump);
+            catRedFlashTimer = 10;
+            if (isTimeParadox) {
+                jumpLock = 60;
+                if (isNyanMode) jumpDirY = (cat.y > H / 2 ? -1 : 1) * 3;
+                else jumpDirX = (cat.x > W / 2 ? -1 : 1) * 3;
+            } else {
+                jumpLock = 20;
+                if (isNyanMode) jumpDirY = (cat.y > H / 2 ? -1 : 1) * 12;
+                else jumpDirX = (cat.x > W / 2 ? -1 : 1) * 12;
+            }
+            spawnFloatingText(cat.x, cat.y - 25, "Прыжок!", "#ff4444");
+        } else if (roll < 0.76) {
+            playSound(sndExplode);
+            catRedFlashTimer = 12;
+            let lostLives = 1 * mult;
+            spawnFloatingText(cat.x, cat.y - 25, "-" + lostLives + " ❤️", "#ff4444");
+            if (!isGodMode) lives -= lostLives;
+            if (lives <= 0 && !isGodMode) { triggerGameOver(); return; }
+        } else {
+            playSound(collectSound);
+            jamTimer = 180;
+            spawnFloatingText(cat.x, cat.y - 25, "Замедление!", "#d95a2b");
+        }
+        return;
+    }
+    if (!itemsDB[item.type].unlocked) { 
+        itemsDB[item.type].unlocked = true; 
+        saveCollection(); 
+    }
 
     if (isCyberMode && source === "bullet" && item.type === "fire") {
         playSound(sndBurn);
@@ -1676,7 +2060,7 @@ function handleItemPickup(item, source) {
         return;
     }
 
-    if (isCyberMode && source === "cat" && level !== 4) {
+    if (isCyberMode && source === "cat" && level !== 5) {
         if (item.type === "fire") {
             freezeIntensity = 0;
             if (hasShield) {
@@ -1703,6 +2087,15 @@ function handleItemPickup(item, source) {
             if (lives <= 0 && !isGodMode) { triggerGameOver(); return; }
             return;
         }
+        
+        if (item.type === "tablet") {
+    playSound(sndBurn);
+    catRedFlashTimer = 12;
+    if (!isGodMode) lives = Math.max(0, lives - 2);
+    spawnFloatingText(cat.x, cat.y - 20, "-2 ❤️", "#ff4444");
+    if (lives <= 0 && !isGodMode) { triggerGameOver(); return; }
+    return;
+}
 
         if (item.type === "bomb") {
             playSound(sndExtraLife);
@@ -1712,16 +2105,16 @@ function handleItemPickup(item, source) {
             return;
         }
 
-        if (item.type === "knife") {
-            playSound(sndExtraLife);
-            lives = Math.min(3, lives + 2);
-            spawnFloatingText(cat.x, cat.y - 20, "+2 ❤️", "#a8e6cf");
-            spawnSparks(cat.x, cat.y - 20, "#a8e6cf", 10);
-            return;
-        }
+        if (item.type === "knife" || item.type === "axe") {
+    playSound(sndExtraLife);
+    lives = Math.min(3, lives + 2);
+    spawnFloatingText(cat.x, cat.y - 20, "+2 ❤️", "#a8e6cf");
+    spawnSparks(cat.x, cat.y - 20, "#a8e6cf", 10);
+    return;
+}
 
-        if (item.type === "coin" || item.type === "silverCoin" || item.type === "goldenCoin") {
-            let lost = (item.type === "goldenCoin" ? 3 : (item.type === "silverCoin" ? 2 : 1)) * coinMult;
+        if (item.type === "coin" || item.type === "silverCoin" || item.type === "goldenCoin" || item.type === "stack") {
+            let lost = (item.type === "stack" ? 4 : (item.type === "goldenCoin" ? 3 : (item.type === "silverCoin" ? 2 : 1))) * coinMult;
             coins = Math.max(0, coins - lost);
             saveGame();
             playSound(sndBurn);
@@ -1738,13 +2131,13 @@ function handleItemPickup(item, source) {
             return;
         }
 
-        if (item.type === "star" || item.type === "icestar" || item.type === "goldenStar") {
-            let lostPts = (item.type === "goldenStar" ? 3 : (item.type === "icestar" ? 2 : 1)) * mult * appleMult;
-            score = Math.max(0, score - lostPts);
-            playSound(sndBurn);
-            spawnFloatingText(item.x, cat.y - 20, "-" + lostPts, "#ff4444");
-            return;
-        }
+       if (item.type === "star" || item.type === "icestar" || item.type === "goldenStar" || item.type === "starfish") {
+    let lostPts = (item.type === "starfish" ? 4 : (item.type === "goldenStar" ? 3 : (item.type === "icestar" ? 2 : 1))) * mult * appleMult;
+    score = Math.max(0, score - lostPts);
+    playSound(sndBurn);
+    spawnFloatingText(item.x, cat.y - 20, "-" + lostPts, "#ff4444");
+    return;
+}
 
         if (item.type === "cucumber") {
             playSound(sndCollect);
@@ -1839,6 +2232,23 @@ function handleItemPickup(item, source) {
         }
         candyStreak = 0;
     }
+    else if (item.type === "axe") {
+    if (hasShield) {
+        hasShield = false;
+        playSound(sndCollect);
+        spawnFloatingText(cat.x, cat.y - 20, "SHIELD BROKEN!", "#00ffff");
+    } else {
+        playSound(sndError);
+        catRedFlashTimer = 12;
+        let lostLives = 2 * mult;
+        spawnFloatingText(item.x, item.y, "-" + lostLives + " ❤️", "#ff4444");
+        if (!isGodMode) lives -= lostLives;
+        if (lives <= 0 && !isGodMode) { triggerGameOver(); return; }
+        axeTimer = 180;
+        spawnFloatingText(cat.x, cat.y - 20, "Slow!", "#ff4444");
+    }
+    candyStreak = 0;
+}
     else if (item.type === "coin") {
         playSound(sndCoin);
         let gained = 1 * coinMult;
@@ -1859,6 +2269,23 @@ function handleItemPickup(item, source) {
         coins += gained;
         saveGame();
         spawnFloatingText(item.x, item.y, "+" + gained + " 🪙", "#ffed00");
+    }
+    else if (item.type === "stack") {
+        playSound(sndCoin);
+        let gained = 4 * coinMult;
+        coins += gained;
+        saveGame();
+        spawnFloatingText(item.x, item.y, "+" + gained + " 🪙", "#ffed00");
+    }
+    else if (item.type === "strawberry") {
+        playSound(collectSound);
+        activateStrawberryMode();
+        spawnFloatingText(cat.x, cat.y - 25, "Клубника!", "#ff85a2");
+    }
+    else if (item.type === "rottenStrawberry") {
+        playSound(sndBurn);
+        activateRottenStrawberryMode();
+        spawnFloatingText(cat.x, cat.y - 25, "Клубника?", "#d98ca3");
     }
     else if (item.type === "snowflake") {
         playSound(collectSound);
@@ -1921,7 +2348,7 @@ function handleItemPickup(item, source) {
     else if (item.type === "gun") { 
         playSound(collectSound); 
         activateCyberMode(); 
-        if (level === 4) {
+        if (level === 5) {
             spawnFloatingText(cat.x, cat.y - 30, "ОГООООНЬ!!!!", "#ffed00");
         }
     }
@@ -1972,7 +2399,7 @@ function handleItemPickup(item, source) {
         playSound(sndPie);
         spawnConfetti(item.x, item.y, 30);
         const allPieItems = ["star", "icestar", "goldenStar", "coin", "silverCoin", "goldenCoin", "apple", "fish", "milk", "can", "gingerbread", "christmasTree", "candyCane", "mistletoe", "heart", "coffee"];
-        const goodItems = (level === 4) ? allPieItems.filter(t => t !== "mistletoe") : allPieItems;
+        const goodItems = (level === 5) ? allPieItems.filter(t => t !== "mistletoe") : allPieItems;
         let count = Math.floor(Math.random() * 3) + 3;
         for (let k = 0; k < count; k++) {
             let randomGoodType = goodItems[Math.floor(Math.random() * goodItems.length)];
@@ -1993,7 +2420,7 @@ function handleItemPickup(item, source) {
         spawnFloatingText(item.x, item.y, "+" + (4 * mult * appleMult), "#a8e6cf");
         spawnFloatingText(cat.x, cat.y - 20, "clean!", "#ff85a2");
         for (let j = 0; j < items.length; j++) {
-            if (items[j] !== item && (items[j].type === "bomb" || items[j].type === "fire" || items[j].type === "knife" || items[j].type === "cucumber" || items[j].type === "snowflake")) {
+            if (items[j] !== item && (items[j].type === "bomb" || items[j].type === "fire" || items[j].type === "knife" || items[j].type === "axe" || items[j].type === "cucumber" || items[j].type === "snowflake")) {
                 spawnSparks(items[j].x, items[j].y, "#ff85a2", 5);
                 items[j].toRemove = true;
             }
@@ -2031,6 +2458,70 @@ function handleItemPickup(item, source) {
         playSound(collectSound);
         if (lives < 3) lives++;
         spawnFloatingText(cat.x, cat.y - 20, "+1 ❤️", "#ff85a2");
+    }
+    else if (item.type === "tablet") {
+    playSound(sndExtraLife);
+    lives = Math.min(3, lives + 2);
+    spawnFloatingText(cat.x, cat.y - 20, "+2 ❤️", "#a8e6cf");
+}
+    else if (item.type === "watermelon") {
+        playSound(collectSound);
+        let pts = 4 * mult * appleMult;
+        score += pts;
+        spawnFloatingText(item.x, item.y, "+" + pts, "#a8e6cf");
+        const seedCount = 8;
+        for (let k = 0; k < seedCount; k++) {
+            let angle = (Math.PI * 2 / seedCount) * k;
+            watermelonSeeds.push({
+                x: item.x,
+                y: item.y,
+                vx: Math.cos(angle) * 8,
+                vy: Math.sin(angle) * 8,
+                radius: 4,
+                life: 24
+            });
+        }
+        spawnSparks(item.x, item.y, "#222222", 8);
+    }
+    else if (item.type === "ice_cream") {
+        playSound(collectSound);
+        let pts = 2 * mult * appleMult;
+        score += pts;
+        iceCreamTimer = 480;
+        spawnFloatingText(item.x, item.y, "+" + pts, "#a8e6cf");
+        spawnFloatingText(cat.x, cat.y - 20, "speed!", "#ff85a2");
+    }
+    else if (item.type === "sunflower") {
+        playSound(sndCoin);
+        let gained = 2 * coinMult;
+        coins += gained;
+        saveGame();
+        sunflowerSlowTimer = 180;
+        spawnFloatingText(item.x, item.y, "+" + gained + " 🪙", "#ffed00");
+        spawnFloatingText(cat.x, cat.y - 20, "Slow!", "#ff4444");
+    }
+    else if (item.type === "key") {
+        playSound(collectSound);
+        hasKey = true;
+        spawnFloatingText(cat.x, cat.y - 20, "🔑", "#ffed00");
+        spawnSparks(item.x, item.y, "#ffed00", 6);
+    }
+    else if (item.type === "chest") {
+        if (hasKey) {
+            hasKey = false;
+            playSound(sndCoin);
+            score += 50;
+            coins += 50;
+            saveGame();
+            spawnConfetti(item.x, item.y, 25);
+            spawnFloatingText(item.x, item.y, "+50 ⭐ +50 🪙", "#ffed00");
+        } else {
+            playSound(sndExplode);
+            catRedFlashTimer = 12;
+            spawnFloatingText(item.x, item.y, "-1 ❤️", "#ff4444");
+            if (!isGodMode) lives -= 1;
+            if (lives <= 0 && !isGodMode) { triggerGameOver(); return; }
+        }
     }
     else {
         playSound(collectSound);
@@ -2151,21 +2642,21 @@ function spawnBossLevelItem() {
 }
 
 function renderGame(isUpdating) {
-    if (isUpdating && level === 3 && score >= 1100 && !bossTriggered) {
-        triggerBossIntro();
-    }
+    if (isUpdating && level === 4 && score >= 3000 && !bossTriggered) {
+    triggerBossIntro();
+}
 
-    if (isUpdating && !bossTriggered) {
-        checkAchievements();
-        let oldLevel = level;
-        for (let l in levelSettings) { 
-            if (score >= levelSettings[l].minScore && parseInt(l) <= 3) {
-                level = parseInt(l); 
-            }
+if (isUpdating && !bossTriggered) {
+    checkAchievements();
+    let oldLevel = level;
+    for (let l in levelSettings) { 
+        if (score >= levelSettings[l].minScore && parseInt(l) <= 4) {
+            level = parseInt(l); 
         }
-        if (level !== oldLevel) {
-            updateModeMusic();
-        }
+    }
+    if (level !== oldLevel) {
+        updateModeMusic();
+    }
 
         if (jumpLock > 0) { 
             if (isNyanMode) {
@@ -2180,17 +2671,18 @@ function renderGame(isUpdating) {
         if (candyMultiplierTimer > 0) candyMultiplierTimer = Math.max(0, candyMultiplierTimer - dt);
         if (proposalBannerTimer > 0) proposalBannerTimer = Math.max(0, proposalBannerTimer - dt);
         if (jamTimer > 0) jamTimer = Math.max(0, jamTimer - dt);
-        
-        if (!isUmbrellaMode && level !== 4) {
-            waveCooldown -= dt;
-            if (waveCooldown <= 0) {
-                spawnItemWave();
-                waveCooldown = (level === 1 ? 900 : (level === 2 ? 800 : 700)) + Math.floor(Math.random() * 400);
-            }
+    if (axeTimer > 0) axeTimer = Math.max(0, axeTimer - dt);
+    
+    if (!isUmbrellaMode && level !== 5) {
+        waveCooldown -= dt;
+        if (waveCooldown <= 0) {
+            spawnItemWave();
+            waveCooldown = (level === 1 ? 900 : (level === 2 ? 800 : (level === 3 ? 700 : 620))) + Math.floor(Math.random() * 400);
         }
+      }
     }
 
-    if (isUpdating && level === 4 && bossCutscenePhase === 'battle' && bossGunCooldown > 0) {
+    if (isUpdating && level === 5 && bossCutscenePhase === 'battle' && bossGunCooldown > 0) {
         bossGunCooldown = Math.max(0, bossGunCooldown - dt);
     }
 
@@ -2235,7 +2727,7 @@ function renderGame(isUpdating) {
     let bX = W / 2;
     let bY = Math.max(90, H * 0.22) + hoverY;
 
-    if (level === 4 && bossCutscenePhase === 'battle' && isUpdating) {
+    if (level === 5 && bossCutscenePhase === 'battle' && isUpdating) {
         if (bossHitFlashTimer > 0) bossHitFlashTimer = Math.max(0, bossHitFlashTimer - dt);
 
         if (bossHp > 160) {
@@ -2300,6 +2792,25 @@ function renderGame(isUpdating) {
         }
     }
 
+    if (activeSunflowers.length > 0 && !catDisappeared && loadedImages['sunflower']) {
+        let img = images['sunflower'];
+        let sw = 50, sh = 50;
+        if (img.width && img.height) {
+            let asp = img.width / img.height;
+            if (asp > 1) { sw = 50; sh = 50 / asp; }
+            else { sh = 50; sw = 50 * asp; }
+        }
+        activeSunflowers.forEach(sf => {
+            ctx.save();
+            if (sf === draggedSunflower) {
+                ctx.shadowColor = "#ffed00";
+                ctx.shadowBlur = 12;
+            }
+            ctx.drawImage(img, sf.x - sw / 2, sf.y - sh / 2, sw, sh);
+            ctx.restore();
+        });
+    }
+
     // пульки в кибере
     for (let bIndex = bullets.length - 1; bIndex >= 0; bIndex--) {
         let b = bullets[bIndex];
@@ -2319,7 +2830,7 @@ function renderGame(isUpdating) {
         ctx.restore();
 
         if (isUpdating && (!bossCutscenePhase || bossCutscenePhase === 'battle')) {
-            if (level === 4) {
+            if (level === 5) {
                 if (bossCutscenePhase === 'battle' && Math.hypot(b.x - bX, b.y - bY) < 68) {
                     bossHp = Math.max(0, bossHp - 1);
                     bossHitFlashTimer = 8;
@@ -2343,6 +2854,49 @@ function renderGame(isUpdating) {
             }
         }
         if (isUpdating && (b.y < -20 || b.x > W + 20)) bullets.splice(bIndex, 1);
+    }
+
+    for (let sIndex = watermelonSeeds.length - 1; sIndex >= 0; sIndex--) {
+        let s = watermelonSeeds[sIndex];
+        if (!isFinite(s.x) || !isFinite(s.y)) {
+            watermelonSeeds.splice(sIndex, 1);
+            continue;
+        }
+        if (isUpdating && (!bossCutscenePhase || bossCutscenePhase === 'battle')) {
+            let seedSpeedMult = (isTimeParadox ? 0.3 : 1.0) * dt;
+            s.x += s.vx * seedSpeedMult;
+            s.y += s.vy * seedSpeedMult;
+            s.life -= dt;
+        }
+
+        ctx.save();
+        ctx.fillStyle = "#111111";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, Math.max(1, s.radius || 4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        if (isUpdating && (!bossCutscenePhase || bossCutscenePhase === 'battle')) {
+            let hit = false;
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i];
+                if (item.toRemove || item.isDragged) continue;
+                if (Math.hypot(s.x - item.x, s.y - item.y) < 28) {
+                    spawnSparks(item.x, item.y, "#222222", 6);
+                    item.toRemove = true;
+                    watermelonSeeds.splice(sIndex, 1);
+                    hit = true;
+                    break;
+                }
+            }
+            if (hit) continue;
+            if (s.life <= 0 || s.x < -20 || s.x > W + 20 || s.y < -20 || s.y > H + 20) {
+                watermelonSeeds.splice(sIndex, 1);
+            }
+        }
     }
 
     // зонтик
@@ -2563,7 +3117,7 @@ function renderGame(isUpdating) {
         ctx.restore();
     }
 
-    if (level === 4 || bossCutscenePhase === 'flash' || bossCutscenePhase === 'dialog2' || bossCutscenePhase === 'battle') {
+    if (level === 5 || bossCutscenePhase === 'flash' || bossCutscenePhase === 'dialog2' || bossCutscenePhase === 'battle') {
         let bW = 150, bH = 150;
         ctx.save();
 
@@ -2682,20 +3236,37 @@ function renderGame(isUpdating) {
         ctx.restore();
     }
 
-    if (isUpdating && level === 4 && bossCutscenePhase === 'battle') {
+    if (isUpdating && level === 5 && bossCutscenePhase === 'battle') {
         let bossSpawnChance = (bossPhase === 1) ? 0.040 : ((bossPhase === 2) ? 0.062 : 0.088);
         if (Math.random() < bossSpawnChance * dt) {
             spawnBossLevelItem();
         }
     }
 
-    let spawnChance = (level === 1) ? 0.045 : (level === 2 ? 0.049 : 0.055);
-    if (isUpdating && !isUmbrellaMode && level !== 4 && !bossCutscenePhase && Math.random() < spawnChance * dt) {
-        let typeRand = Math.random();
-        let speedMult = levelSettings[level].speed * (isGlitchMode ? 1.3 : 1.0);
-        let newItem = { x: Math.random() * (W - 60) + 30, y: -50, type: "star", points: 1, speed: (2.5 + Math.random() * 3) * speedMult };
+    let spawnChance = (level === 1) ? 0.045 : (level === 2 ? 0.049 : (level === 3 ? 0.055 : 0.058));
+if (isUpdating && !isUmbrellaMode && level !== 5 && !bossCutscenePhase && Math.random() < spawnChance * dt) {
+    let typeRand = Math.random();
+    let speedMult = levelSettings[level].speed * (isGlitchMode ? 1.3 : 1.0);
+    let newItem = { x: Math.random() * (W - 60) + 30, y: -50, type: "star", points: 1, speed: (2.5 + Math.random() * 3) * speedMult };
 
-        if (level === 3) {
+    if (level === 4) {
+            if (typeRand < 0.0005)      { newItem.type = "tablet"; newItem.points = 0; }
+            else if (typeRand < 0.0015) { newItem.type = "heart"; newItem.points = 0; }
+            else if (typeRand < 0.0135) { newItem.type = "strawberry"; newItem.points = 0; }
+            else if (typeRand < 0.0255) { newItem.type = "rottenStrawberry"; newItem.points = 0; }
+            else if (typeRand < 0.0555) { newItem.type = "stack"; newItem.points = 0; }
+            else if (typeRand < 0.0755) { newItem.type = "watermelon"; newItem.points = 4; }
+            else if (typeRand < 0.0955) { newItem.type = "ice_cream"; newItem.points = 2; }
+            else if (typeRand < 0.1155) { newItem.type = "sunflower"; newItem.points = 0; }
+            else if (typeRand < 0.1355) {
+                if (!hasKey && !items.some(it => it.type === "key")) { newItem.type = "key"; newItem.points = 0; }
+                else { newItem.type = "starfish"; newItem.points = 4; }
+            }
+            else if (typeRand < 0.1555) { newItem.type = "chest"; newItem.points = 0; }
+            else if (typeRand < 0.4055) { newItem.type = "axe"; newItem.points = -2; }
+            else                        { newItem.type = "starfish"; newItem.points = 4; }
+        }
+    else if (level === 3) {
             if (typeRand < 0.009) { newItem.type = "umbrella"; newItem.points = 0; }
             else if (typeRand < 0.011)      { newItem.type = "lightning"; newItem.points = 0; }
             else if (typeRand < 0.016) { newItem.type = "pumpkin"; newItem.points = 0; }
@@ -2741,7 +3312,7 @@ function renderGame(isUpdating) {
 
         if (isNyanMode) { newItem.x = W + 50; newItem.y = Math.random() * (H - 100) + 50; }
 
-        let isBadType = (newItem.type === "bomb" || newItem.type === "fire" || newItem.type === "knife" || newItem.type === "cucumber" || newItem.type === "snowflake" || newItem.type === "pumpkin");
+        let isBadType = (newItem.type === "bomb" || newItem.type === "fire" || newItem.type === "knife" || newItem.type === "axe" || newItem.type === "cucumber" || newItem.type === "snowflake" || newItem.type === "pumpkin");
         if (isBadType) {
             let safeWaveItem = items.find(it => it.isWaveItem && it.isWaveSafe);
             if (safeWaveItem) {
@@ -2853,10 +3424,21 @@ function renderGame(isUpdating) {
             continue;
         }
         if (canUpdateItems) {
-            if (item.shelf) {
+            if (item.isDragged) {
+                // удерживается игроком
+            } else if (item.shelf) {
                 item.x = item.shelf.x + item.shelfOffsetX;
                 item.y = item.shelf.y - 22;
                 if (item.shelf.y > H + 60 || !isUmbrellaMode) {
+                    items.splice(i, 1);
+                    continue;
+                }
+            } else if (item.isKnocked) {
+                item.x += item.knockVx * dt;
+                item.y += item.knockVy * dt;
+                item.knockVy += 0.25 * dt;
+                item.knockVx *= Math.pow(0.985, dt);
+                if (item.x < -60 || item.x > W + 60 || item.y > H + 60 || item.y < -120) {
                     items.splice(i, 1);
                     continue;
                 }
@@ -2868,12 +3450,13 @@ function renderGame(isUpdating) {
                     if (milkTimer > 0) currentSpeed *= 0.4;
                 }
                 if (isTimeParadox) currentSpeed *= 0.3;
+                if (isRottenStrawberryMode) currentSpeed *= 0.78;
 
-                if (magnetTimer > 0 && item.type !== "bomb" && item.type !== "fire" && item.type !== "knife" && item.type !== "cucumber") {
-                    item.x += (cat.x - item.x) * 0.05 * dt;
-                }
+                if (magnetTimer > 0 && item.type !== "bomb" && item.type !== "fire" && item.type !== "knife" && item.type !== "axe" && item.type !== "cucumber" && item.type !== "snowflake") {
+    item.x += (cat.x - item.x) * 0.05 * dt;
+}
 
-                let isBadItem = (item.type === "bomb" || item.type === "fire" || item.type === "knife" || item.type === "cucumber" || item.type === "snowflake");
+let isBadItem = (item.type === "bomb" || item.type === "fire" || item.type === "knife" || item.type === "axe" || item.type === "cucumber" || item.type === "snowflake");
                 if (jamTimer > 0 && isBadItem) {
                     if (isNyanMode) {
                         item.y += (cat.y - item.y) * 0.022 * dt;
@@ -2909,8 +3492,21 @@ function renderGame(isUpdating) {
                     continue;
                 }
 
+                if (item.type === "sunflower" && item.y >= cat.y) {
+                    let distCat = Math.hypot(item.x - cat.x, item.y - (cat.y - 10));
+                    if (distCat >= 45 || catDisappeared) {
+                        activeSunflowers.push({
+                            x: Math.max(25, Math.min(W - 25, item.x)),
+                            y: cat.y,
+                            width: 50
+                        });
+                        items.splice(i, 1);
+                        continue;
+                    }
+                }
+
                 if (isNyanMode ? (item.x < -60) : (item.y > H + 60)) {
-                    if (level === 4 && item.type === "gun") {
+                    if (level === 5 && item.type === "gun") {
                         bossGunCooldown = 90;
                     }
                     items.splice(i, 1);
@@ -2920,29 +3516,32 @@ function renderGame(isUpdating) {
         }
 
         ctx.save();
-        let baseSize = (item.type === "bomb" || item.type === "fire") ? 35 * bombChaos : 32;
-        if (item.type === "fish" || item.type === "christmasTree") baseSize = 42; 
-        let isBadItem = (item.type === "bomb" || item.type === "fire" || item.type === "knife" || item.type === "cucumber" || item.type === "snowflake");
-        if (buffTimer > 0 && !isBadItem) {
+        let isStrawberryVisual = (isStrawberryMode || isRottenStrawberryMode);
+        let baseSize = (!isStrawberryVisual && (item.type === "bomb" || item.type === "fire")) ? 35 * bombChaos : 32;
+        if (!isStrawberryVisual && (item.type === "fish" || item.type === "christmasTree")) baseSize = 42; 
+        let isBadItem = (item.type === "bomb" || item.type === "fire" || item.type === "knife" || item.type === "axe" || item.type === "cucumber" || item.type === "snowflake");
+        if (!isStrawberryVisual && buffTimer > 0 && !isBadItem) {
             baseSize *= 1.5;
         }
 
         let drawKey = item.type;
-        if (isGlitchMode && Math.random() < 0.1) {
+        if (isStrawberryVisual) {
+            drawKey = "strawberry";
+        } else if (isGlitchMode && Math.random() < 0.1) {
             const keys = Object.keys(itemsDB);
             drawKey = keys[Math.floor(Math.random() * keys.length)];
         }       
-        if (item.type === "icestar") {
+        if (!isStrawberryVisual && item.type === "icestar") {
             ctx.shadowColor = "#00ffff";
             ctx.shadowBlur = 12;
         }
 
-        if (buffTimer > 0 && !isBadItem) {
+        if (!isStrawberryVisual && buffTimer > 0 && !isBadItem) {
             ctx.shadowColor = "#B22222";
             ctx.shadowBlur = 15;
         }
 
-        if (item.type === "bomb" || item.type === "fire") {
+        if (!isStrawberryVisual && (item.type === "bomb" || item.type === "fire")) {
             if (milkTimer > 0) {
                 ctx.shadowColor = "#00ffff";
                 ctx.shadowBlur = 15;
@@ -2961,7 +3560,7 @@ function renderGame(isUpdating) {
         ctx.filter = "none";
         ctx.restore();
 
-        if (canUpdateItems && !catDisappeared && !item.toRemove) {
+        if (canUpdateItems && !catDisappeared && !item.toRemove && !item.isDragged) {
             let distCat = Math.hypot(item.x - cat.x, item.y - (cat.y - 10));
             if (distCat < 45) {
                 handleItemPickup(item, "cat");
@@ -2975,6 +3574,8 @@ function renderGame(isUpdating) {
         if (buffTimer > 0) buffTimer = Math.max(0, buffTimer - dt);
         if (appleTimer > 0) appleTimer = Math.max(0, appleTimer - dt);
         if (coffeeTimer > 0) coffeeTimer = Math.max(0, coffeeTimer - dt);
+        if (iceCreamTimer > 0) iceCreamTimer = Math.max(0, iceCreamTimer - dt);
+        if (sunflowerSlowTimer > 0) sunflowerSlowTimer = Math.max(0, sunflowerSlowTimer - dt);
         if (score >= scoreForNextCoin) { coins++; saveGame(); playSound(sndCoin); scoreForNextCoin += 25; }
     }
 
@@ -3010,7 +3611,7 @@ function renderGame(isUpdating) {
 
     // тайм бар баффов
     let paradoxTicks = timeParadoxLeft > 0 ? timeParadoxLeft * (300 / 8) : 0; 
-    let activeMaxTimer = Math.max(magnetTimer, candyMultiplierTimer, buffTimer, milkTimer, appleTimer, coffeeTimer, jamTimer, paradoxTicks);
+    let activeMaxTimer = Math.max(magnetTimer, candyMultiplierTimer, buffTimer, milkTimer, appleTimer, coffeeTimer, jamTimer, iceCreamTimer, sunflowerSlowTimer, paradoxTicks);
     
     if (activeMaxTimer > 0) {
         let barW = 120, barH = 8;
@@ -3037,10 +3638,18 @@ function renderGame(isUpdating) {
         ctx.fillText("GLITCH MODE: " + glitchTimeLeft + "с", W / 2, 110);
     }
     
-    if (isCyberMode && level !== 4) {
+    if (isStrawberryMode) {
+        ctx.fillStyle = "#ff5c8a"; ctx.font = "bold 20px 'ouroboros'"; ctx.textAlign = "center";
+        ctx.fillText("КЛУБНИЧКА!!!!: " + strawberryTimeLeft + "с", W / 2, 110);
+    } else if (isRottenStrawberryMode) {
+        ctx.fillStyle = "#d98ca3"; ctx.font = "bold 20px 'ouroboros'"; ctx.textAlign = "center";
+        ctx.fillText("Клубника?...: " + rottenStrawberryTimeLeft + "с", W / 2, 110);
+    }
+    
+    if (isCyberMode && level !== 5) {
         ctx.fillStyle = "#ffed00"; ctx.font = "bold 20px 'ouroboros'"; ctx.textAlign = "center";
         ctx.fillText("ВРЕМЯ ПОСТРЕЛЯТЬ!!!: " + cyberTimeLeft + "с", W / 2, 110);
-    } else if (isCyberMode && level === 4) {
+    } else if (isCyberMode && level === 5) {
         ctx.fillStyle = "#ffed00"; ctx.font = "bold 20px 'ouroboros'"; ctx.textAlign = "center";
         ctx.fillText("ЕБАШЬ ПО БОССУ ДОРОГАЯ!!: " + cyberTimeLeft + "с", W / 2, 115);
     }
@@ -3103,6 +3712,7 @@ function renderGame(isUpdating) {
     ctx.fillText("⭐ " + score, 20, 40); 
     ctx.fillText("❤️ " + lives, 20, 65);
     ctx.fillText("🪙" + coins, 20, 90);
+    if (hasKey) ctx.fillText("🔑", 20, 115);
     ctx.textAlign = "right"; ctx.fillText("🏆 " + highScore, W - 20, 40);
     ctx.textAlign = "center"; ctx.fillStyle = "#FFEEC0";
     if (levelSettings[level]) {
@@ -3461,7 +4071,7 @@ function loop(timestamp) {
         ctx.clearRect(0, 0, W, H);
         let grad = ctx.createLinearGradient(0, 0, 0, H);
 
-        if (level === 4) {
+        if (level === 5) {
             drawBossBackground();
         } else if (isNyanMode) {
             drawNyanBackground();
@@ -3477,17 +4087,25 @@ function loop(timestamp) {
             ctx.strokeStyle = "rgba(255, 0, 127, 0.15)"; ctx.lineWidth = 1;
             for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
             for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+            } else if (isStrawberryMode) {
+            grad.addColorStop(0, "#ff9eb5"); grad.addColorStop(1, "#ff5c8a");
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+        } else if (isRottenStrawberryMode) {
+            grad.addColorStop(0, "#b88a96"); grad.addColorStop(1, "#7d5460");
+            ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
         } else if (level === 2) {
             grad.addColorStop(0, "#1c3b57"); grad.addColorStop(1, "#404b56");
             ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
         } else if (level === 3) {
             drawAutumnBackground();
+        } else if (level === 4) {
+            drawSummerBackground();
         } else {
             grad.addColorStop(0, "#a8e6cf"); grad.addColorStop(1, "#ffd3b6");
             ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);   
         }
         
-        if (!isCyberMode && !isNyanMode && level !== 4) drawPetals();
+        if (!isCyberMode && !isNyanMode && level !== 5) drawPetals();
 
         if (state === "menu") drawMenu();
         else if (state === "collection") drawCollection();
