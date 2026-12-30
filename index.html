@@ -263,7 +263,7 @@ debugLevelSelect.onchange = (e) => {
     let chosen = parseInt(e.target.value);
     if (chosen === 5) {
         level = 4;
-        score = 3000;
+        score = 2000;
         triggerBossIntro();
     } else {
         bossTriggered = false;
@@ -283,8 +283,8 @@ const levelSettings = {
     1: { minScore: 0, speed: 1.0, title: "Уровень 1" },
     2: { minScore: 300, speed: 1.18, title: "Уровень 2" },
     3: { minScore: 600, speed: 1.35, title: "Уровень 3" },
-    4: { minScore: 1500, speed: 1.45, title: "Уровень 4" },
-    5: { minScore: 3000, speed: 1.4, title: "Босс" }
+    4: { minScore: 1100, speed: 1.45, title: "Уровень 4" },
+    5: { minScore: 2000, speed: 1.4, title: "Босс" }
 };
 
 // предметы
@@ -2642,7 +2642,7 @@ function spawnBossLevelItem() {
 }
 
 function renderGame(isUpdating) {
-    if (isUpdating && level === 4 && score >= 3000 && !bossTriggered) {
+    if (isUpdating && level === 4 && score >= 2000 && !bossTriggered) {
     triggerBossIntro();
 }
 
